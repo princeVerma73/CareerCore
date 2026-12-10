@@ -1,0 +1,27 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+
+# Local Vector DB & Runtime User Data
+chroma_db/
+data/resumes/
+data/career_state.json
+data/resume_meta.json
+data/roadmap.json
+data/interviews/
+data/raw_jobs/
+data/job_analysis_cache/
+
+# Personal Study Plan & OS Artifacts
+CAREERCORE_GUIDE_AND_FDE_PLAN.md
+.DS_Store
+Thumbs.db
