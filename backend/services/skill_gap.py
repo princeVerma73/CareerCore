@@ -1,7 +1,9 @@
+from backend.services.skill_normalizer import build_skill_lookup, normalize_skill_key
+
+
 def normalize_skill(skill: str) -> str:
-    return " ".join(
-        skill.lower().strip().split()
-    )
+    """Return lowercase canonical comparison key for a skill string."""
+    return normalize_skill_key(skill)
 
 
 def calculate_skill_gap(
@@ -9,52 +11,41 @@ def calculate_skill_gap(
     required_skills,
     preferred_skills=None,
 ):
-
     preferred_skills = preferred_skills or []
 
-    candidate = {
-        normalize_skill(skill)
-        for skill in candidate_skills
-        if skill and skill.strip()
-    }
+    candidate_lookup = build_skill_lookup(candidate_skills)
+    required_lookup = build_skill_lookup(required_skills)
+    preferred_lookup = build_skill_lookup(preferred_skills)
 
-    required = {
-        normalize_skill(skill)
-        for skill in required_skills
-        if skill and skill.strip()
-    }
+    candidate_keys = set(candidate_lookup)
+    required_keys = set(required_lookup)
+    preferred_keys = set(preferred_lookup)
 
-    preferred = {
-        normalize_skill(skill)
-        for skill in preferred_skills
-        if skill and skill.strip()
-    }
+    matched_required_keys = candidate_keys.intersection(required_keys)
+    missing_required_keys = required_keys - candidate_keys
 
-    matched_required = candidate.intersection(required)
-    missing_required = required - candidate
+    matched_preferred_keys = candidate_keys.intersection(preferred_keys)
+    missing_preferred_keys = preferred_keys - candidate_keys
 
-    matched_preferred = candidate.intersection(preferred)
-    missing_preferred = preferred - candidate
-
-    if required:
+    if required_keys:
         required_coverage = round(
-            (len(matched_required) / len(required)) * 100, 2
+            (len(matched_required_keys) / len(required_keys)) * 100, 2
         )
     else:
         required_coverage = None
 
-    if preferred:
+    if preferred_keys:
         preferred_coverage = round(
-            (len(matched_preferred) / len(preferred)) * 100, 2
+            (len(matched_preferred_keys) / len(preferred_keys)) * 100, 2
         )
     else:
         preferred_coverage = None
 
     return {
-        "matched_required": sorted(matched_required),
-        "missing_required": sorted(missing_required),
-        "matched_preferred": sorted(matched_preferred),
-        "missing_preferred": sorted(missing_preferred),
+        "matched_required": sorted(required_lookup[k] for k in matched_required_keys),
+        "missing_required": sorted(required_lookup[k] for k in missing_required_keys),
+        "matched_preferred": sorted(preferred_lookup[k] for k in matched_preferred_keys),
+        "missing_preferred": sorted(preferred_lookup[k] for k in missing_preferred_keys),
         "required_skill_coverage": required_coverage,
         "preferred_skill_coverage": preferred_coverage,
     }

@@ -1,4 +1,4 @@
-﻿"""
+"""
 CareerCore — Centralized configuration.
 
 Loads environment variables once and exposes them via a Settings singleton.
@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     adzuna_app_id: str = Field(default="", alias="ADZUNA_APP_ID")
     adzuna_app_key: str = Field(default="", alias="ADZUNA_APP_KEY")
     jooble_api_key: str = Field(default="", alias="JOOBLE_API_KEY")
+
+    # ── Supabase / PostgreSQL ─────────────────────────────────────────────
+    supabase_url: str = Field(default="", alias="SUPABASE_URL")
+    supabase_anon_key: str = Field(default="", alias="SUPABASE_ANON_KEY")
+    supabase_service_role_key: str = Field(default="", alias="SUPABASE_SERVICE_ROLE_KEY")
+    database_url: str = Field(default="", alias="DATABASE_URL")
 
     # ── Backend ───────────────────────────────────────────────────────────
     backend_url: str = Field(
@@ -95,6 +101,22 @@ class Settings(BaseSettings):
     @property
     def adzuna_configured(self) -> bool:
         return bool(self.adzuna_app_id and self.adzuna_app_key)
+
+    @property
+    def supabase_configured(self) -> bool:
+        return bool(
+            self.supabase_url
+            and not self.supabase_url.startswith("your_")
+            and (self.supabase_service_role_key or self.supabase_anon_key)
+        )
+
+    @property
+    def database_configured(self) -> bool:
+        return bool(self.database_url and not self.database_url.startswith("your_"))
+
+    @property
+    def cloud_storage_configured(self) -> bool:
+        return self.database_configured or self.supabase_configured
 
 
 @lru_cache(maxsize=1)

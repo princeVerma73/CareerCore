@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/topnav.tsx","./src/components/workspacemodal.tsx","./src/lib/api.ts","./src/pages/advisorprivacypage.tsx","./src/pages/interviewpage.tsx","./src/pages/jobspage.tsx","./src/pages/overviewpage.tsx","./src/pages/readinesspage.tsx","./src/pages/resumepage.tsx","./src/pages/roadmappage.tsx"],"version":"5.9.3"}

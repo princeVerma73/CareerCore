@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
+from backend.core.auth import get_current_user_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -19,10 +21,10 @@ class CompleteMissionRequest(BaseModel):
 
 
 @router.get("")
-def get_roadmap():
-    """Return all current learning missions."""
+def get_roadmap(user_id: str = Depends(get_current_user_id)):
+    """Return all current learning missions for user_id."""
     from backend.services.roadmap import get_roadmap as _get
-    missions = _get()
+    missions = _get(user_id=user_id)
     return {
         "count": len(missions),
         "missions": missions,
@@ -32,12 +34,15 @@ def get_roadmap():
 
 
 @router.post("/generate")
-def generate_roadmap(request: GenerateRoadmapRequest):
+def generate_roadmap(
+    request: GenerateRoadmapRequest,
+    user_id: str = Depends(get_current_user_id),
+):
     """Generate a personalized learning roadmap from Career State skill gaps."""
     from backend.core.persistence import load_career_state
     from backend.services.roadmap import generate_roadmap as _gen
 
-    state = load_career_state()
+    state = load_career_state(user_id=user_id)
     if not state:
         raise HTTPException(
             status_code=400,
@@ -51,6 +56,7 @@ def generate_roadmap(request: GenerateRoadmapRequest):
         market_skill_stats=state.get("market_skill_stats", []),
         max_missions=request.max_missions,
         enrich_with_llm=request.enrich_with_llm,
+        user_id=user_id,
     )
 
     return {
@@ -61,20 +67,27 @@ def generate_roadmap(request: GenerateRoadmapRequest):
 
 
 @router.post("/missions/{mission_id}/complete")
-def complete_mission(mission_id: str, request: CompleteMissionRequest):
+def complete_mission(
+    mission_id: str,
+    request: CompleteMissionRequest,
+    user_id: str = Depends(get_current_user_id),
+):
     """Mark a learning mission as completed."""
     from backend.services.roadmap import complete_mission as _complete
-    success = _complete(mission_id, request.notes)
+    success = _complete(mission_id, request.notes, user_id=user_id)
     if not success:
         raise HTTPException(status_code=404, detail=f"Mission {mission_id!r} not found.")
     return {"status": "completed", "mission_id": mission_id}
 
 
 @router.post("/missions/{mission_id}/start")
-def start_mission(mission_id: str):
+def start_mission(
+    mission_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
     """Mark a learning mission as in_progress."""
     from backend.services.roadmap import start_mission as _start
-    success = _start(mission_id)
+    success = _start(mission_id, user_id=user_id)
     if not success:
         raise HTTPException(status_code=404, detail=f"Mission {mission_id!r} not found.")
     return {"status": "in_progress", "mission_id": mission_id}

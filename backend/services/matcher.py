@@ -1,54 +1,48 @@
 from backend.rag.embeddings import get_embeddings
 from backend.services.skill_gap import calculate_skill_gap
+from backend.services.skill_normalizer import build_skill_lookup
 
 def calculate_skill_match(
     candidate_skills: list[str],
     required_skills: list[str],
     preferred_skills: list[str],
 ):
-    candidate = {
-        skill.lower().strip()
-        for skill in candidate_skills
-    }
+    candidate_lookup = build_skill_lookup(candidate_skills)
+    required_lookup = build_skill_lookup(required_skills)
+    preferred_lookup = build_skill_lookup(preferred_skills)
 
-    required = {
-        skill.lower().strip()
-        for skill in required_skills
-    }
+    candidate_keys = set(candidate_lookup)
+    required_keys = set(required_lookup)
+    preferred_keys = set(preferred_lookup)
 
-    preferred = {
-        skill.lower().strip()
-        for skill in preferred_skills
-    }
-
-    if not required and not preferred:
+    if not required_keys and not preferred_keys:
         return 0.0, [], []
 
-    matched_required = candidate.intersection(required)
+    matched_required_keys = candidate_keys.intersection(required_keys)
+    matched_preferred_keys = candidate_keys.intersection(preferred_keys)
 
-    matched_preferred = candidate.intersection(preferred)
+    matched_display = {
+        *(required_lookup[k] for k in matched_required_keys),
+        *(preferred_lookup[k] for k in matched_preferred_keys),
+    }
+    missing_keys = required_keys - candidate_keys
+    missing_display = {required_lookup[k] for k in missing_keys}
 
-    matched = matched_required.union(
-        matched_preferred
-    )
-
-    missing = required - candidate
-
-    if required and preferred:
-        required_score = (len(matched_required) / len(required)) * 100
-        preferred_score = (len(matched_preferred) / len(preferred)) * 100
+    if required_keys and preferred_keys:
+        required_score = (len(matched_required_keys) / len(required_keys)) * 100
+        preferred_score = (len(matched_preferred_keys) / len(preferred_keys)) * 100
         score = required_score * 0.8 + preferred_score * 0.2
-    elif required:
-        score = (len(matched_required) / len(required)) * 100
-    elif preferred:
-        score = (len(matched_preferred) / len(preferred)) * 100
+    elif required_keys:
+        score = (len(matched_required_keys) / len(required_keys)) * 100
+    elif preferred_keys:
+        score = (len(matched_preferred_keys) / len(preferred_keys)) * 100
     else:
         score = 0.0
 
     return (
         round(score, 2),
-        sorted(matched),
-        sorted(missing),
+        sorted(matched_display),
+        sorted(missing_display),
     )
     
 def calculate_experience_match(

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
+from backend.core.auth import get_current_user_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -23,10 +25,10 @@ class AnswerRequest(BaseModel):
 
 
 @router.get("")
-def list_sessions():
-    """List all interview sessions."""
+def list_sessions(user_id: str = Depends(get_current_user_id)):
+    """List all interview sessions for user_id."""
     from backend.services.interview import get_all_sessions
-    sessions = get_all_sessions()
+    sessions = get_all_sessions(user_id=user_id)
     return {
         "count": len(sessions),
         "sessions": [
@@ -45,7 +47,10 @@ def list_sessions():
 
 
 @router.post("")
-def create_session(request: CreateSessionRequest):
+def create_session(
+    request: CreateSessionRequest,
+    user_id: str = Depends(get_current_user_id),
+):
     """Create a new interview session and get the first question."""
     try:
         from backend.services.interview import create_session as _create
@@ -53,7 +58,7 @@ def create_session(request: CreateSessionRequest):
         skills = request.candidate_skills
         if not skills:
             from backend.core.persistence import load_resume_meta
-            meta = load_resume_meta()
+            meta = load_resume_meta(user_id=user_id)
             skills = meta.get("skills", []) if meta else []
 
         session = _create(
@@ -63,6 +68,7 @@ def create_session(request: CreateSessionRequest):
             max_questions=request.max_questions,
             candidate_skills=skills,
             job_id=request.job_id,
+            user_id=user_id,
         )
         return session
     except RuntimeError as exc:
@@ -72,13 +78,17 @@ def create_session(request: CreateSessionRequest):
 
 
 @router.post("/{session_id}/answer")
-def submit_answer(session_id: str, request: AnswerRequest):
+def submit_answer(
+    session_id: str,
+    request: AnswerRequest,
+    user_id: str = Depends(get_current_user_id),
+):
     """Submit an answer and get evaluation + next question."""
     if not request.answer or not request.answer.strip():
         raise HTTPException(status_code=422, detail="Answer cannot be empty.")
     try:
         from backend.services.interview import submit_answer as _submit
-        return _submit(session_id, request.answer.strip())
+        return _submit(session_id, request.answer.strip(), user_id=user_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
@@ -88,19 +98,25 @@ def submit_answer(session_id: str, request: AnswerRequest):
 
 
 @router.get("/{session_id}/results")
-def get_session_results(session_id: str):
+def get_session_results(
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
     """Return a completed interview session with evaluation."""
     from backend.services.interview import get_session
-    session = get_session(session_id)
+    session = get_session(session_id, user_id=user_id)
     if not session:
         raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
     return session
 
 
 @router.delete("/{session_id}")
-def delete_session(session_id: str):
+def delete_session(
+    session_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
     """Delete an interview session."""
     from backend.services.interview import delete_session as _delete
-    if not _delete(session_id):
+    if not _delete(session_id, user_id=user_id):
         raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
     return {"status": "deleted", "session_id": session_id}

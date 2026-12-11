@@ -1,4 +1,4 @@
-﻿"""
+"""
 CareerCore — Adaptive AI Interview system.
 
 Manages interview sessions: question generation, answer evaluation,
@@ -22,6 +22,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from backend.core.auth import DEFAULT_USER_ID
 from backend.core.llm import get_llm, invoke_with_retry
 from backend.core.persistence import (
     load_interview_session,
@@ -255,6 +256,7 @@ def create_session(
     max_questions: int = 5,
     candidate_skills: list[str] | None = None,
     job_id: str | None = None,
+    user_id: str = DEFAULT_USER_ID,
 ) -> dict:
     """
     Create a new interview session and generate the first question.
@@ -285,18 +287,22 @@ def create_session(
     session.turns.append(QuestionTurn(turn=1, question=question))
 
     session_dict = session.model_dump()
-    save_interview_session(session_dict)
-    logger.info("Created interview session %s for %s", session.session_id, target_role)
+    save_interview_session(session_dict, user_id=user_id)
+    logger.info("Created interview session %s for %s (user_id=%s)", session.session_id, target_role, user_id)
     return session_dict
 
 
-def submit_answer(session_id: str, answer: str) -> dict:
+def submit_answer(
+    session_id: str,
+    answer: str,
+    user_id: str = DEFAULT_USER_ID,
+) -> dict:
     """
     Submit an answer for the current question, evaluate it, and generate the next question.
 
     Returns the updated session dict.
     """
-    session_dict = load_interview_session(session_id)
+    session_dict = load_interview_session(session_id, user_id=user_id)
     if not session_dict:
         raise ValueError(f"Session not found: {session_id}")
 
@@ -380,20 +386,20 @@ def submit_answer(session_id: str, answer: str) -> dict:
         session_dict["current_turn"] = next_turn
         session_dict["turns"] = turns
 
-    save_interview_session(session_dict)
+    save_interview_session(session_dict, user_id=user_id)
     return session_dict
 
 
-def get_session(session_id: str) -> dict | None:
-    """Return a session dict by ID."""
-    return load_interview_session(session_id)
+def get_session(session_id: str, user_id: str = DEFAULT_USER_ID) -> dict | None:
+    """Return a session dict by ID for user_id."""
+    return load_interview_session(session_id, user_id=user_id)
 
 
-def get_all_sessions() -> list[dict]:
-    """Return all persisted interview sessions."""
-    return list_interview_sessions()
+def get_all_sessions(user_id: str = DEFAULT_USER_ID) -> list[dict]:
+    """Return all persisted interview sessions for user_id."""
+    return list_interview_sessions(user_id=user_id)
 
 
-def delete_session(session_id: str) -> bool:
-    """Delete a session. Returns True if found and deleted."""
-    return delete_interview_session(session_id)
+def delete_session(session_id: str, user_id: str = DEFAULT_USER_ID) -> bool:
+    """Delete a session for user_id. Returns True if found and deleted."""
+    return delete_interview_session(session_id, user_id=user_id)

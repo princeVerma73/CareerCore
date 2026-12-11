@@ -1,4 +1,4 @@
-﻿"""
+"""
 CareerCore — Learning Roadmap Generator.
 
 Generates a personalized, prioritized learning roadmap from actual skill gaps
@@ -14,8 +14,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from backend.core.auth import DEFAULT_USER_ID
 from backend.core.llm import get_llm, invoke_with_retry
 from backend.core.persistence import load_roadmap, save_roadmap
+from backend.services.skill_normalizer import normalize_skill_key
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +163,7 @@ def generate_roadmap(
     market_skill_stats: list[dict] | None = None,
     max_missions: int = 10,
     enrich_with_llm: bool = True,
+    user_id: str = DEFAULT_USER_ID,
 ) -> list[dict]:
     """
     Generate a prioritized learning roadmap.
@@ -197,15 +200,15 @@ def generate_roadmap(
             if pct > 0:
                 total_jobs = max(total_jobs, round(cnt / (pct / 100)))
 
-    current_lower = {s.lower() for s in current_skills}
-    candidate_lower = {s.lower() for s in current_skills}
+    candidate_lower = {normalize_skill_key(s) for s in current_skills if s}
 
     # Deduplicate and filter: only gaps the candidate doesn't have
     seen: set[str] = set()
     gap_skills: list[str] = []
     for s in recurring_gaps:
-        if s.lower() not in candidate_lower and s not in seen:
-            seen.add(s)
+        s_key = normalize_skill_key(s)
+        if s_key and s_key not in candidate_lower and s_key not in seen:
+            seen.add(s_key)
             gap_skills.append(s)
 
     # Sort by priority
@@ -239,23 +242,27 @@ def generate_roadmap(
         missions.append(mission)
 
     mission_dicts = [m.model_dump() for m in missions]
-    save_roadmap(mission_dicts)
-    logger.info("Generated and saved %d learning missions", len(mission_dicts))
+    save_roadmap(mission_dicts, user_id=user_id)
+    logger.info("Generated and saved %d learning missions for user_id=%s", len(mission_dicts), user_id)
     return mission_dicts
 
 
-def get_roadmap() -> list[dict]:
-    """Return the currently persisted roadmap missions."""
-    return load_roadmap()
+def get_roadmap(user_id: str = DEFAULT_USER_ID) -> list[dict]:
+    """Return the currently persisted roadmap missions for user_id."""
+    return load_roadmap(user_id=user_id)
 
 
-def complete_mission(mission_id: str, notes: str = "") -> bool:
+def complete_mission(
+    mission_id: str,
+    notes: str = "",
+    user_id: str = DEFAULT_USER_ID,
+) -> bool:
     """Mark a mission as completed and persist."""
     from backend.core.persistence import update_mission_status
-    return update_mission_status(mission_id, "completed", notes)
+    return update_mission_status(mission_id, "completed", notes, user_id=user_id)
 
 
-def start_mission(mission_id: str) -> bool:
+def start_mission(mission_id: str, user_id: str = DEFAULT_USER_ID) -> bool:
     """Mark a mission as in_progress."""
     from backend.core.persistence import update_mission_status
-    return update_mission_status(mission_id, "in_progress")
+    return update_mission_status(mission_id, "in_progress", user_id=user_id)

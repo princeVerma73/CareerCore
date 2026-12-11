@@ -1,4 +1,4 @@
-﻿"""
+"""
 CareerCore — FastAPI backend.
 
 Entry point: python -m uvicorn backend.main:app --reload
@@ -16,12 +16,13 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.routes import resume, jobs, matching, career, roadmap, interview, agent, data
+from backend.core.auth import get_current_user_id
+from backend.routes import agent, auth, career, data, interview, jobs, matching, resume, roadmap
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:8000",
         "http://127.0.0.1:8000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
     ],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
@@ -59,6 +62,7 @@ app.add_middleware(
 )
 
 # ── API Routes ─────────────────────────────────────────────────────────────
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
 app.include_router(resume.router, prefix="/api/v1/resume", tags=["Resume"])
 app.include_router(jobs.router, prefix="/api/v1/jobs", tags=["Jobs"])
 app.include_router(matching.router, prefix="/api/v1/matching", tags=["Matching"])
@@ -80,7 +84,7 @@ def health() -> dict:
 
 
 @app.get("/ready", tags=["Health"])
-def readiness() -> dict:
+def readiness(user_id: str = Depends(get_current_user_id)) -> dict:
     """
     Readiness check — verifies local storage accessibility and config status
     WITHOUT making paid external API calls.
@@ -96,25 +100,35 @@ def readiness() -> dict:
         "storage": {
             "data_directory_ok": settings.data_dir.exists(),
             "chroma_directory_ok": settings.chroma_dir.exists(),
+            "database_configured": settings.database_configured,
+            "supabase_configured": settings.supabase_configured,
         },
         "providers_configured": {
             "groq": settings.groq_configured,
             "google_embeddings": settings.google_configured,
             "adzuna": settings.adzuna_configured,
+            "supabase": settings.supabase_configured,
         },
-        "resume_ingested": has_resume(),
+        "resume_ingested": has_resume(user_id=user_id),
     }
 
 
 @app.get("/api/v1/status", tags=["Health"])
-def status() -> dict:
+def status(user_id: str = Depends(get_current_user_id)) -> dict:
     """Detailed configuration status without exposing secrets."""
     from backend.core.config import get_settings
-    from backend.core.persistence import load_career_state, load_roadmap, list_interview_sessions
+    from backend.core.persistence import (
+        get_storage_backend_label,
+        list_interview_sessions,
+        load_career_state,
+        load_roadmap,
+    )
     from backend.rag.pipeline import has_resume
     settings = get_settings()
-    career_state = load_career_state()
+    career_state = load_career_state(user_id=user_id)
     return {
+        "user_id": user_id,
+        "storage_backend": get_storage_backend_label(),
         "groq": {
             "configured": settings.groq_configured,
             "model": settings.groq_model if settings.groq_configured else None,
@@ -125,24 +139,26 @@ def status() -> dict:
             "model": settings.embedding_model,
         },
         "adzuna": {"configured": settings.adzuna_configured},
-        "resume_ingested": has_resume(),
+        "supabase": {"configured": settings.supabase_configured},
+        "resume_ingested": has_resume(user_id=user_id),
         "career_state_loaded": bool(career_state),
         "jobs_analyzed": career_state.get("jobs_analyzed", 0),
-        "roadmap_missions": len(load_roadmap()),
-        "interview_sessions": len(list_interview_sessions()),
+        "roadmap_missions": len(load_roadmap(user_id=user_id)),
+        "interview_sessions": len(list_interview_sessions(user_id=user_id)),
     }
 
 
-# ── Mount Static Frontend ──────────────────────────────────────────────────
-_FRONTEND_DIR = _REPO_ROOT / "frontend"
+# ── Mount Built React Frontend (frontend/dist) ────────────────────────────
+_FRONTEND_DIST_DIR = (_REPO_ROOT / "frontend" / "dist").resolve()
 
-if _FRONTEND_DIR.exists():
-    app.mount("/css", StaticFiles(directory=_FRONTEND_DIR / "css"), name="css")
-    app.mount("/js", StaticFiles(directory=_FRONTEND_DIR / "js"), name="js")
+if _FRONTEND_DIST_DIR.exists():
+    _ASSETS_DIR = _FRONTEND_DIST_DIR / "assets"
+    if _ASSETS_DIR.exists():
+        app.mount("/assets", StaticFiles(directory=_ASSETS_DIR), name="assets")
 
     @app.get("/")
     async def serve_index():
-        return FileResponse(_FRONTEND_DIR / "index.html")
+        return FileResponse(_FRONTEND_DIST_DIR / "index.html")
 
     # SPA catch-all fallback for non-API routes
     @app.get("/{full_path:path}")
@@ -150,7 +166,7 @@ if _FRONTEND_DIR.exists():
         # Don't intercept API or docs routes
         if full_path.startswith("api/") or full_path in ("docs", "redoc", "openapi.json", "health", "ready"):
             raise HTTPException(status_code=404, detail="Not Found")
-        file_path = _FRONTEND_DIR / full_path
-        if file_path.is_file():
+        file_path = (_FRONTEND_DIST_DIR / full_path).resolve()
+        if file_path.is_relative_to(_FRONTEND_DIST_DIR) and file_path.is_file():
             return FileResponse(file_path)
-        return FileResponse(_FRONTEND_DIR / "index.html")
+        return FileResponse(_FRONTEND_DIST_DIR / "index.html")

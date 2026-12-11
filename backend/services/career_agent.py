@@ -1,4 +1,4 @@
-﻿"""
+"""
 CareerCore — AI Career Agent.
 
 Answers career questions using actual Career State, resume data, job analyses,
@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from backend.core.auth import DEFAULT_USER_ID
 from backend.core.llm import get_llm, invoke_with_retry
 from backend.core.persistence import (
     load_career_state,
@@ -124,6 +125,7 @@ def chat(
     user_message: str,
     history: list[dict] | None = None,
     career_state: dict | None = None,
+    user_id: str = DEFAULT_USER_ID,
 ) -> str:
     """
     Process a user message and return the agent's response.
@@ -143,12 +145,12 @@ def chat(
     """
     history = history or []
 
-    # Load application data
+    # Load application data scoped to user_id
     try:
-        cs = career_state or load_career_state()
-        resume_meta = load_resume_meta()
-        roadmap = load_roadmap()
-        sessions = list_interview_sessions()
+        cs = career_state or load_career_state(user_id=user_id)
+        resume_meta = load_resume_meta(user_id=user_id)
+        roadmap = load_roadmap(user_id=user_id)
+        sessions = list_interview_sessions(user_id=user_id)
     except Exception as exc:
         logger.warning("Could not load career data: %s", exc)
         cs, resume_meta, roadmap, sessions = {}, {}, [], []

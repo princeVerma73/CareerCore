@@ -1,4 +1,4 @@
-﻿"""
+"""
 CareerCore — Resume analyzer (Groq-based).
 
 Replaces the previous Gemini-chat-based analyzer with the centralized
@@ -10,6 +10,7 @@ import logging
 
 from langchain_core.documents import Document
 
+from backend.core.auth import DEFAULT_USER_ID
 from backend.core.llm import get_structured_llm, invoke_with_retry
 from backend.rag.pipeline import get_retriever
 from backend.rag.retriever import retrieve_resume_chunks
@@ -36,15 +37,17 @@ def format_resume_context(documents: list[Document]) -> str:
     return "\n\n".join(parts)
 
 
-def analyze_resume(retriever=None) -> ResumeAnalysis:
+def analyze_resume(retriever=None, *, user_id: str = DEFAULT_USER_ID) -> ResumeAnalysis:
     """
     Analyze a resume using the Groq LLM and return a structured ResumeAnalysis.
 
     Parameters
     ----------
     retriever:
-        An optional pre-built retriever. If None, the default resume
-        Chroma collection is used.
+        An optional pre-built retriever. If None, the user's resume
+        vector store is used.
+    user_id:
+        Active workspace identifier.
 
     Raises
     ------
@@ -52,7 +55,7 @@ def analyze_resume(retriever=None) -> ResumeAnalysis:
         When no resume chunks are found or the LLM returns invalid output.
     """
     if retriever is None:
-        retriever = get_retriever()
+        retriever = get_retriever(user_id=user_id)
 
     documents = retrieve_resume_chunks(retriever, _EXTRACTION_QUERY)
 

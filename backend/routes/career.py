@@ -2,31 +2,33 @@
 from __future__ import annotations
 
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from backend.core.auth import get_current_user_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
 @router.get("/state")
-def get_career_state():
-    """Return the current Career State."""
+def get_career_state(user_id: str = Depends(get_current_user_id)):
+    """Return the current Career State for user_id."""
     from backend.core.persistence import load_career_state
-    state = load_career_state()
+    state = load_career_state(user_id=user_id)
     if not state:
         return {"status": "no_data", "message": "No career state found. Run matching first."}
     return {"status": "ok", "state": state}
 
 
 @router.get("/readiness")
-def get_readiness():
+def get_readiness(user_id: str = Depends(get_current_user_id)):
     """Return multi-dimensional readiness scores for all target roles."""
     from backend.core.persistence import load_career_state, list_interview_sessions
     from backend.services.readiness import compute_multi_role_readiness
-    state = load_career_state()
+    state = load_career_state(user_id=user_id)
     if not state:
         raise HTTPException(status_code=400, detail="No career state. Run matching first.")
-    sessions = list_interview_sessions()
+    sessions = list_interview_sessions(user_id=user_id)
     readiness = compute_multi_role_readiness(state, sessions)
     return {
         "status": "ok",

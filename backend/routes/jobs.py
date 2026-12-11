@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+
+from backend.core.auth import get_current_user_id
+from backend.core.persistence import delete_custom_job, load_custom_jobs, save_custom_job
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -17,18 +21,31 @@ class FetchJobsRequest(BaseModel):
     source: str = "adzuna"  # adzuna | local
 
 
+class CustomJobRequest(BaseModel):
+    title: str
+    company: str = "Custom Company"
+    location: str = "Remote"
+    description: str = ""
+    required_skills: list[str] = []
+    preferred_skills: list[str] = []
+    experience_requirements: list[str] = []
+    responsibilities: list[str] = []
+    extract_with_llm: bool = False
+
+
 @router.get("")
 def list_jobs(
     q: Optional[str] = Query(None, description="Search term in title, company, or skills"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(10, ge=1, le=50, description="Items per page"),
+    user_id: str = Depends(get_current_user_id),
 ):
     """
-    List locally stored job requirement files with search, filtering, and pagination.
+    List locally stored job requirement files plus user's custom jobs with search and pagination.
     """
     try:
         from backend.services.job_loader import load_local_jobs
-        jobs = load_local_jobs()
+        jobs = load_custom_jobs(user_id=user_id) + load_local_jobs()
 
         # Filtering
         filtered = jobs
@@ -73,12 +90,67 @@ def list_jobs(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@router.post("/custom")
+def create_custom_job(
+    request: CustomJobRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Save a custom job description into the active user's workspace."""
+    title = request.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="Job title is required.")
+
+    req_skills = [s.strip() for s in request.required_skills if s and s.strip()]
+    pref_skills = [s.strip() for s in request.preferred_skills if s and s.strip()]
+    exp_reqs = [s.strip() for s in request.experience_requirements if s and s.strip()]
+    resps = [s.strip() for s in request.responsibilities if s and s.strip()]
+
+    job_id = f"custom_{uuid.uuid4().hex[:8]}"
+    job_dict = {
+        "job_id": job_id,
+        "title": title,
+        "company": request.company.strip() or "Custom Company",
+        "location": request.location.strip() or "Remote",
+        "description": request.description.strip(),
+        "source": "custom",
+        "required_skills": req_skills,
+        "preferred_skills": pref_skills,
+        "experience_requirements": exp_reqs,
+        "responsibilities": resps,
+    }
+
+    if request.extract_with_llm and request.description.strip() and not req_skills:
+        try:
+            from backend.services.job_analyzer import analyze_job
+            analysis = analyze_job(job_dict, use_cache=False, force_refresh=True)
+            job_dict["required_skills"] = analysis.required_skills or []
+            job_dict["preferred_skills"] = analysis.preferred_skills or []
+            job_dict["experience_requirements"] = analysis.experience_requirements or []
+            job_dict["responsibilities"] = analysis.responsibilities or []
+        except Exception as exc:
+            logger.warning("LLM job extraction skipped (%s)", exc)
+
+    save_custom_job(job_dict, user_id=user_id)
+    return {"status": "created", "job": job_dict}
+
+
+@router.delete("/custom/{job_id}")
+def remove_custom_job(
+    job_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Delete a custom job owned by the active user."""
+    if not delete_custom_job(job_id, user_id=user_id):
+        raise HTTPException(status_code=404, detail=f"Custom job {job_id!r} not found.")
+    return {"status": "deleted", "job_id": job_id}
+
+
 @router.get("/{job_id}")
-def get_job(job_id: str):
-    """Return a specific job by ID from local storage."""
+def get_job(job_id: str, user_id: str = Depends(get_current_user_id)):
+    """Return a specific job by ID from custom or local storage."""
     try:
         from backend.services.job_loader import load_local_jobs
-        jobs = load_local_jobs()
+        jobs = load_custom_jobs(user_id=user_id) + load_local_jobs()
         for job in jobs:
             if str(job.get("job_id")) == job_id:
                 return job

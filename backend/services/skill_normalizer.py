@@ -1,4 +1,4 @@
-﻿"""
+"""
 CareerCore — Skill normalization layer.
 
 Provides canonical skill names, alias resolution, and category tagging.
@@ -79,6 +79,7 @@ _ALIASES: dict[str, str] = {
     "git": "Git",
     "github": "GitHub",
     "sql": "SQL",
+    "postgres": "PostgreSQL",
     "postgresql": "PostgreSQL",
     "mysql": "MySQL",
     "mongodb": "MongoDB",
@@ -186,12 +187,34 @@ def normalize_skill(skill: str) -> str:
 
     Resolution order:
     1. Alias dictionary (deterministic, exact match after lower-strip)
-    2. Original (title-cased) if no alias found
+    2. Original (whitespace-collapsed) if no alias found
     """
     if not skill or not str(skill).strip():
         return ""
-    key = " ".join(str(skill).lower().strip().split())
-    return _ALIASES.get(key, skill.strip())
+    cleaned = " ".join(str(skill).strip().split())
+    key = cleaned.lower()
+    return _ALIASES.get(key, cleaned)
+
+
+def normalize_skill_key(skill: str) -> str:
+    """Return lowercase canonical comparison key for a skill string."""
+    canonical = normalize_skill(skill)
+    return " ".join(canonical.lower().strip().split()) if canonical else ""
+
+
+def build_skill_lookup(skills: list[str] | None) -> dict[str, str]:
+    """
+    Map lowercase canonical key -> canonical display name, preserving first occurrence.
+    """
+    lookup: dict[str, str] = {}
+    for raw in skills or []:
+        if not raw or not str(raw).strip():
+            continue
+        canonical = normalize_skill(str(raw))
+        key = " ".join(canonical.lower().strip().split())
+        if key and key not in lookup:
+            lookup[key] = canonical
+    return lookup
 
 
 def get_skill_category(canonical_skill: str) -> str:

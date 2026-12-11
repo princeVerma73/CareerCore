@@ -25,3 +25,7 @@ data/job_analysis_cache/
 CAREERCORE_GUIDE_AND_FDE_PLAN.md
 .DS_Store
 Thumbs.db
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/

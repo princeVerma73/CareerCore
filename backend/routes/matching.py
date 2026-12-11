@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+
+from backend.core.auth import get_current_user_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -16,26 +18,35 @@ class MatchRequest(BaseModel):
 
 
 @router.post("/run")
-def run_matching(request: MatchRequest):
+def run_matching(
+    request: MatchRequest,
+    user_id: str = Depends(get_current_user_id),
+):
     """
-    Run resume-to-job matching and update Career State.
+    Run resume-to-job matching and update Career State for user_id.
     Requires resume to be analyzed and local jobs to be available.
     """
-    from backend.core.persistence import load_resume_meta, save_career_state
+    from backend.core.persistence import (
+        list_interview_sessions,
+        load_custom_jobs,
+        load_resume_meta,
+        save_career_state,
+    )
     from backend.services.job_loader import load_local_jobs
     from backend.services.career_state import build_career_state
+    from backend.services.readiness import compute_multi_role_readiness
 
     # Load resume
-    resume_meta = load_resume_meta()
+    resume_meta = load_resume_meta(user_id=user_id)
     if not resume_meta or resume_meta.get("error"):
         raise HTTPException(
             status_code=400,
             detail="Resume not analyzed. Call POST /api/v1/resume/analyze first."
         )
 
-    # Load jobs
+    # Load jobs (curated + user's custom jobs)
     try:
-        jobs = load_local_jobs()
+        jobs = load_custom_jobs(user_id=user_id) + load_local_jobs()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Could not load jobs: {exc}")
 
@@ -60,7 +71,15 @@ def run_matching(request: MatchRequest):
     )
 
     state_dict = career_state.model_dump()
-    save_career_state(state_dict)
+    readiness_score = None
+    try:
+        sessions = list_interview_sessions(user_id=user_id)
+        readiness_summary = compute_multi_role_readiness(state_dict, sessions)
+        readiness_score = readiness_summary.get("average_readiness")
+    except Exception:
+        readiness_score = career_state.market_skill_coverage
+
+    save_career_state(state_dict, user_id=user_id, readiness_score=readiness_score)
 
     return {
         "status": "matched",
@@ -73,10 +92,10 @@ def run_matching(request: MatchRequest):
 
 
 @router.get("/results")
-def get_matching_results():
-    """Return the most recent matching results from Career State."""
+def get_matching_results(user_id: str = Depends(get_current_user_id)):
+    """Return the most recent matching results from Career State for user_id."""
     from backend.core.persistence import load_career_state
-    state = load_career_state()
+    state = load_career_state(user_id=user_id)
     if not state:
         return {"status": "no_data", "message": "Run matching first via POST /api/v1/matching/run"}
 
